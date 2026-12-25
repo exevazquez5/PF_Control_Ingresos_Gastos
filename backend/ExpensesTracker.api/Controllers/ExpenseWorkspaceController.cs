@@ -88,13 +88,13 @@ public class ExpenseWorkspaceController(AppDbContext db) : ControllerBase
     public async Task<IActionResult> GetReimbursements([FromQuery] int? year, [FromQuery] int? month)
     {
         if (CurrentUserId is not int userId) return Unauthorized();
-        var query = db.SharedServiceReimbursements.Where(r => r.UserId == userId);
-        if (year.HasValue) query = query.Where(r => r.Date.Year == year.Value);
-        if (month.HasValue) query = query.Where(r => r.Date.Month == month.Value);
+        var query = db.SharedServiceReimbursements.Where(r => r.UserId == userId && r.Date.HasValue);
+        if (year.HasValue) query = query.Where(r => r.Date!.Value.Year == year.Value);
+        if (month.HasValue) query = query.Where(r => r.Date!.Value.Month == month.Value);
         var reimbursements = await query.Include(r => r.Bill).OrderByDescending(r => r.Date).ToListAsync();
         var serviceItems = reimbursements.Select(r => new ReimbursementMovement(
             r.Id, $"servicio-{r.Id}", r.UserId, r.BillId, null, r.ParticipantName,
-            r.Amount, r.Date, r.Note, null, r.Bill.ServiceNameSnapshot,
+            r.Amount, r.Date!.Value, r.Note, null, r.Bill.ServiceNameSnapshot,
             new { r.Bill.ServiceNameSnapshot, r.Bill.Period }));
 
         var expenseQuery = db.ExpenseReimbursements
@@ -340,11 +340,12 @@ public class ExpenseWorkspaceController(AppDbContext db) : ControllerBase
         var bill = await db.SharedServiceBills.Include(b => b.Shares).Include(b => b.Reimbursements).FirstOrDefaultAsync(b => b.Id == id && b.UserId == userId);
         if (bill is null) return NotFound();
         if (!bill.PaidAt.HasValue) return BadRequest("Primero registrá que pagaste la factura.");
-        if (string.IsNullOrWhiteSpace(input.ParticipantName) || input.Amount <= 0 || decimal.Round(input.Amount, 2) != input.Amount || input.Date.Date > DateTime.Today) return BadRequest("Revisá el nombre, monto y fecha del reintegro.");
+        if (input.HistoricalUndated == input.Date.HasValue) return BadRequest("Indicá la fecha del reintegro o marcá que es histórico y sin fecha conocida.");
+        if (string.IsNullOrWhiteSpace(input.ParticipantName) || input.Amount <= 0 || decimal.Round(input.Amount, 2) != input.Amount || input.Date?.Date > DateTime.Today) return BadRequest("Revisá el nombre, monto y fecha del reintegro.");
         var owed = bill.Shares.Where(s => s.ParticipantNameSnapshot == input.ParticipantName).Sum(s => s.AgreedAmount);
         var received = bill.Reimbursements.Where(r => r.ParticipantName == input.ParticipantName).Sum(r => r.Amount);
         if (owed == 0 || received + input.Amount > owed) return BadRequest("El reintegro supera la parte pendiente de esa persona.");
-        var reimbursement = new SharedServiceReimbursement { UserId = userId, BillId = bill.Id, ParticipantName = input.ParticipantName.Trim(), Amount = input.Amount, Date = input.Date.Date, Note = input.Note?.Trim() };
+        var reimbursement = new SharedServiceReimbursement { UserId = userId, BillId = bill.Id, ParticipantName = input.ParticipantName.Trim(), Amount = input.Amount, Date = input.Date?.Date, Note = input.Note?.Trim() };
         db.SharedServiceReimbursements.Add(reimbursement);
         await db.SaveChangesAsync();
         return Ok(new
@@ -467,7 +468,7 @@ public class ExpenseWorkspaceController(AppDbContext db) : ControllerBase
     public record UpdateBillAmountInput(decimal GrossAmount);
     public record ShareInput(string Name, decimal Amount);
     public record SharesInput(List<ShareInput> Shares);
-    public record ReimbursementInput(string ParticipantName, decimal Amount, DateTime Date, string? Note);
+    public record ReimbursementInput(string ParticipantName, decimal Amount, DateTime? Date, string? Note, bool HistoricalUndated = false);
     public record TaxInput(string Type, string Description, DateTime Period, DateTime DueDate, decimal Amount, int? ExistingExpenseId = null);
     public record PayTaxInput(DateTime PaidAt, int CategoryId);
 }
