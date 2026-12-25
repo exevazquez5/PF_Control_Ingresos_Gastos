@@ -410,11 +410,11 @@ import { filterByMonth, sumIncomes, sumReimbursements, sumExpensesByFundingSourc
       }));
 
       const reimbursements = reimbursementsRes.data.map(r => ({
-        id: `reintegro-${r.id}`,
+        id: `reintegro-${r.movementKey || r.id}`,
         amount: r.amount,
-        description: `Reintegro de ${r.participantName} · ${r.bill?.serviceNameSnapshot || 'Servicio'}${r.bill?.period ? ` (${new Date(r.bill.period).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })})` : ''}`,
+        description: `Reintegro de ${r.participantName} · ${r.expenseDescription || r.bill?.serviceNameSnapshot || 'Servicio'}${r.bill?.period ? ` (${new Date(r.bill.period).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })})` : ''}`,
         date: r.date,
-        categoryName: r.bill?.serviceNameSnapshot || 'Servicios compartidos',
+        categoryName: r.categoryName || r.bill?.serviceNameSnapshot || 'Servicios compartidos',
         type: 'reintegro'
       }));
       
