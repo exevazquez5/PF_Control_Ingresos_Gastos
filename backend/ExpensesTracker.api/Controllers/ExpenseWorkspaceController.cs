@@ -92,8 +92,40 @@ public class ExpenseWorkspaceController(AppDbContext db) : ControllerBase
         if (year.HasValue) query = query.Where(r => r.Date.Year == year.Value);
         if (month.HasValue) query = query.Where(r => r.Date.Month == month.Value);
         var reimbursements = await query.Include(r => r.Bill).OrderByDescending(r => r.Date).ToListAsync();
-        return Ok(reimbursements.Select(r => new { r.Id, r.UserId, r.BillId, r.ParticipantName, r.Amount, r.Date, r.Note, Bill = new { r.Bill.ServiceNameSnapshot, r.Bill.Period } }));
+        var serviceItems = reimbursements.Select(r => new ReimbursementMovement(
+            r.Id, $"servicio-{r.Id}", r.UserId, r.BillId, null, r.ParticipantName,
+            r.Amount, r.Date, r.Note, null, r.Bill.ServiceNameSnapshot,
+            new { r.Bill.ServiceNameSnapshot, r.Bill.Period }));
+
+        var expenseQuery = db.ExpenseReimbursements
+            .Where(r => r.UserId == userId && r.Expense.UserId == userId && r.ReceivedAt.HasValue);
+        if (year.HasValue)
+            expenseQuery = expenseQuery.Where(r => r.ReceivedAt!.Value.Year == year.Value);
+        if (month.HasValue)
+            expenseQuery = expenseQuery.Where(r => r.ReceivedAt!.Value.Month == month.Value);
+
+        var expenseItems = await expenseQuery.Select(r => new ReimbursementMovement(
+            r.Id, "gasto-" + r.Id, r.UserId, null, r.ExpenseId, r.ParticipantName,
+            r.Amount, r.ReceivedAt!.Value, r.Note, r.Expense.Description,
+            r.Expense.Category.Name, null)).ToListAsync();
+
+        return Ok(serviceItems.Concat(expenseItems).OrderByDescending(r => r.Date));
     }
+
+    // Return service and purchase reimbursements through the same cash-flow feed.
+    private record ReimbursementMovement(
+        int Id,
+        string MovementKey,
+        int UserId,
+        int? BillId,
+        int? ExpenseId,
+        string ParticipantName,
+        decimal Amount,
+        DateTime Date,
+        string? Note,
+        string? ExpenseDescription,
+        string? CategoryName,
+        object? Bill);
 
     [HttpPost("bills")]
     public async Task<IActionResult> CreateBill(BillInput input)
