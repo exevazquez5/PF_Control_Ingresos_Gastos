@@ -29,6 +29,12 @@ namespace ExpensesTracker.api.Data
         public DbSet<SharedServiceBillShare> SharedServiceBillShares { get; set; }
         public DbSet<SharedServiceReimbursement> SharedServiceReimbursements { get; set; }
         public DbSet<TaxObligation> TaxObligations { get; set; }
+        public DbSet<CardStatement> CardStatements { get; set; }
+        public DbSet<CardStatementPayment> CardStatementPayments { get; set; }
+        public DbSet<CardStatementLine> CardStatementLines { get; set; }
+        public DbSet<CardStatementLineAllocation> CardStatementLineAllocations { get; set; }
+        public DbSet<ExpenseShare> ExpenseShares { get; set; }
+        public DbSet<ExpenseReimbursement> ExpenseReimbursements { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -218,6 +224,63 @@ namespace ExpensesTracker.api.Data
             modelBuilder.Entity<TaxObligation>()
                 .HasIndex(t => new { t.UserId, t.Type, t.Period })
                 .IsUnique(false);
+
+            modelBuilder.Entity<CardStatement>()
+                .HasIndex(s => new { s.UserId, s.CreditCardId, s.ClosingDate })
+                .IsUnique();
+            modelBuilder.Entity<CardStatement>()
+                .HasOne(s => s.CreditCard)
+                .WithMany()
+                .HasForeignKey(s => s.CreditCardId)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<CardStatement>()
+                .HasMany(s => s.Lines)
+                .WithOne(l => l.Statement)
+                .HasForeignKey(l => l.StatementId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<CardStatementPayment>()
+                .HasOne(p => p.CardStatement)
+                .WithMany(s => s.Payments)
+                .HasForeignKey(p => p.CardStatementId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<CardStatementPayment>()
+                .HasIndex(p => new { p.CardStatementId, p.PaidAt });
+            modelBuilder.Entity<CardStatementLine>()
+                .HasIndex(l => new { l.StatementId, l.Fingerprint })
+                .IsUnique();
+            modelBuilder.Entity<CardStatementLineAllocation>()
+                .HasOne(a => a.Expense)
+                .WithMany()
+                .HasForeignKey(a => a.ExpenseId)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<CardStatementLineAllocation>()
+                .HasOne(a => a.PagoCuota)
+                .WithMany()
+                .HasForeignKey(a => a.PagoCuotaId)
+                .OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<CardStatementLineAllocation>()
+                .HasIndex(a => a.PagoCuotaId)
+                .IsUnique()
+                .HasFilter("pagocuotaid IS NOT NULL");
+            modelBuilder.Entity<CardStatementLineAllocation>()
+                .HasIndex(a => a.ExpenseId)
+                .IsUnique()
+                .HasFilter("expenseid IS NOT NULL AND pagocuotaid IS NULL");
+            modelBuilder.Entity<ExpenseShare>()
+                .HasOne(s => s.Expense)
+                .WithMany()
+                .HasForeignKey(s => s.ExpenseId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<ExpenseShare>()
+                .HasIndex(s => new { s.ExpenseId, s.ParticipantName })
+                .IsUnique();
+            modelBuilder.Entity<ExpenseReimbursement>()
+                .HasOne(r => r.Expense)
+                .WithMany()
+                .HasForeignKey(r => r.ExpenseId)
+                .OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<ExpenseReimbursement>()
+                .HasIndex(r => new { r.UserId, r.ReceivedAt });
 
             modelBuilder.Entity<Income>()
                 .HasOne(i => i.Source)

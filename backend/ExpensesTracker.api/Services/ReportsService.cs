@@ -29,6 +29,10 @@ namespace ExpensesTracker.api.Services
 
             var cuotasPagadas = await _context.PagosCuotas
                 .Where(pc => pc.Status == PagoCuotaStatus.Paid && (pc.AccountingDate ?? pc.PaidAt).HasValue && !pc.Expense.IsDeleted)
+                .Where(q => !_context.CardStatementLineAllocations.Any(a => a.PagoCuotaId == q.Id
+                    && a.StatementLine.Statement.UserId == q.Expense.UserId
+                    && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == (q.AccountingDate ?? q.PaidAt)!.Value.Year
+                        && p.PaidAt.Month == (q.AccountingDate ?? q.PaidAt)!.Value.Month)))
                 .GroupBy(pc => new { Year = (pc.AccountingDate ?? pc.PaidAt)!.Value.Year, Month = (pc.AccountingDate ?? pc.PaidAt)!.Value.Month })
                 .Select(g => new {
                     g.Key.Year,
@@ -39,6 +43,9 @@ namespace ExpensesTracker.api.Services
 
             var gastosDirectos = await _context.Expenses
                 .Where(e => !_context.PagosCuotas.Any(pc => pc.ExpenseId == e.Id))
+                .Where(e => !_context.CardStatementLineAllocations.Any(a => a.ExpenseId == e.Id && !a.PagoCuotaId.HasValue
+                    && a.StatementLine.Statement.UserId == e.UserId
+                    && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == e.Date.Year && p.PaidAt.Month == e.Date.Month)))
                 .GroupBy(e => new { e.Date.Year, e.Date.Month })
                 .Select(g => new {
                     g.Key.Year,
@@ -47,10 +54,12 @@ namespace ExpensesTracker.api.Services
                 })
                 .ToListAsync();
 
+            var statementPayments = await StatementPaymentsByMonthAsync(null);
             var allData = incomes
                 .Select(i => new { i.Year, i.Month, i.Ingresos, Gastos = 0m })
                 .Concat(cuotasPagadas.Select(c => new { c.Year, c.Month, Ingresos = 0m, c.Gastos }))
-                .Concat(gastosDirectos.Select(g => new { g.Year, g.Month, Ingresos = 0m, g.Gastos }));
+                .Concat(gastosDirectos.Select(g => new { g.Year, g.Month, Ingresos = 0m, g.Gastos }))
+                .Concat(statementPayments.Select(p => new { p.Year, p.Month, Ingresos = 0m, p.Gastos }));
 
             return allData
                 .GroupBy(x => new { x.Year, x.Month })
@@ -81,6 +90,10 @@ namespace ExpensesTracker.api.Services
 
             var cuotasPagadas = await _context.PagosCuotas
                 .Where(pc => pc.Status == PagoCuotaStatus.Paid && (pc.AccountingDate ?? pc.PaidAt).HasValue && pc.Expense.UserId == userId && !pc.Expense.IsDeleted)
+                .Where(q => !_context.CardStatementLineAllocations.Any(a => a.PagoCuotaId == q.Id
+                    && a.StatementLine.Statement.UserId == userId
+                    && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == (q.AccountingDate ?? q.PaidAt)!.Value.Year
+                        && p.PaidAt.Month == (q.AccountingDate ?? q.PaidAt)!.Value.Month)))
                 .GroupBy(pc => new { Year = (pc.AccountingDate ?? pc.PaidAt)!.Value.Year, Month = (pc.AccountingDate ?? pc.PaidAt)!.Value.Month })
                 .Select(g => new {
                     g.Key.Year,
@@ -91,6 +104,9 @@ namespace ExpensesTracker.api.Services
 
             var gastosDirectos = await _context.Expenses
                 .Where(e => e.UserId == userId && !_context.PagosCuotas.Any(pc => pc.ExpenseId == e.Id))
+                .Where(e => !_context.CardStatementLineAllocations.Any(a => a.ExpenseId == e.Id && !a.PagoCuotaId.HasValue
+                    && a.StatementLine.Statement.UserId == userId
+                    && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == e.Date.Year && p.PaidAt.Month == e.Date.Month)))
                 .GroupBy(e => new { e.Date.Year, e.Date.Month })
                 .Select(g => new {
                     g.Key.Year,
@@ -99,10 +115,12 @@ namespace ExpensesTracker.api.Services
                 })
                 .ToListAsync();
 
+            var statementPayments = await StatementPaymentsByMonthAsync(userId);
             var allData = incomes
                 .Select(i => new { i.Year, i.Month, i.Ingresos, Gastos = 0m })
                 .Concat(cuotasPagadas.Select(c => new { c.Year, c.Month, Ingresos = 0m, c.Gastos }))
-                .Concat(gastosDirectos.Select(g => new { g.Year, g.Month, Ingresos = 0m, g.Gastos }));
+                .Concat(gastosDirectos.Select(g => new { g.Year, g.Month, Ingresos = 0m, g.Gastos }))
+                .Concat(statementPayments.Select(p => new { p.Year, p.Month, Ingresos = 0m, p.Gastos }));
 
             return allData
                 .GroupBy(x => new { x.Year, x.Month })
@@ -119,6 +137,14 @@ namespace ExpensesTracker.api.Services
         }
 
 
+        private Task<List<MonthlyStatementPayment>> StatementPaymentsByMonthAsync(int? userId) =>
+            _context.CardStatementPayments
+                .Where(p => !userId.HasValue || p.CardStatement.UserId == userId)
+                .GroupBy(p => new { p.PaidAt.Year, p.PaidAt.Month })
+                .Select(g => new MonthlyStatementPayment(g.Key.Year, g.Key.Month, g.Sum(p => p.Amount)))
+                .ToListAsync();
+
+        private record MonthlyStatementPayment(int Year, int Month, decimal Gastos);
     }
 
 }

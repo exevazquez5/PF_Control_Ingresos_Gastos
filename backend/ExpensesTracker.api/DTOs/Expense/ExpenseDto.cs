@@ -24,6 +24,7 @@ namespace ExpensesTracker.api.Dtos.Expense
         public string Username { get; set; }
 
         public bool TieneCuotas { get; set; }
+        public bool CoveredByStatementPayment { get; set; }
         public int? CreditCardId { get; set; }
         public string FundingSource { get; set; } = "Income";
         public bool IsDeleted { get; set; }

@@ -23,7 +23,7 @@ import { getBudgetProgress, getCurrentBudget, getBudgetByPeriod, createBudget, u
 import { getCategoriesFlat } from "../services/categoriesService";
 import { getIncomeSources } from "../services/incomeSourcesService";
 import { parseApiDate, todayInputDate } from "../utils/date";
-import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesByFundingSource } from "../utils/transactionTotals";
+import { filterByMonth, sumIncomes, sumReimbursements, sumExpensesByFundingSource } from "../utils/transactionTotals";
 
   const Dashboard = () => {
   const navigate = useNavigate();
@@ -47,6 +47,7 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
   // Estado de transacciones
   const [allTransactions, setAllTransactions] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [cardStatementPayments, setCardStatementPayments] = useState([]);
   const [formData, setFormData] = useState({
     type: 'ingreso',
     category: '',
@@ -114,7 +115,10 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
   // Totales compartidos con Detalle de Ingresos (utils/transactionTotals.js)
   const totalIncome = sumIncomes(periodTransactions);
 
-  const totalExpenses = sumExpenses(periodTransactions);
+  const outflowsOutsideStatements = periodTransactions
+    .filter(t => (t.type === 'gasto' || t.type === 'cuota') && !t.coveredByStatementPayment)
+    .reduce((sum, t) => sum + t.amount, 0);
+  const totalExpenses = outflowsOutsideStatements + cardStatementPayments.reduce((sum, payment) => sum + payment.amount, 0);
 
   const totalReimbursements = sumReimbursements(periodTransactions);
 
@@ -348,6 +352,8 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
       amount: cuota.montoCuota,
       paidAt: cuota.paidAt,
       accountingDate: cuota.accountingDate,
+      fundingSource: cuota.fundingSource || 'Income',
+      coveredByStatementPayment: cuota.coveredByStatementPayment,
       date: cuota.accountingDate || cuota.fechaPago,
       type: "cuota"
     }));
@@ -361,7 +367,7 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
     setLoading(true);
     try {
       const config = { headers: { Authorization: `Bearer ${token}` } };
-      let incomesRes, expensesRes, reimbursementsRes;
+      let incomesRes, expensesRes, reimbursementsRes, cardPaymentsRes;
       
       const today = new Date();
       const startOfThis = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
@@ -372,7 +378,7 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
         ? `/Expenses/current-month`
         : `/Expenses/month/${startOfThis.getMonth() + 1}/${startOfThis.getFullYear()}`;
       
-      [incomesRes, expensesRes, reimbursementsRes] = await Promise.all([
+      [incomesRes, expensesRes, reimbursementsRes, cardPaymentsRes] = await Promise.all([
         api.get(`/Incomes`, config).catch(err => {
           console.error("Error al cargar ingresos:", err);
           return { data: [] };
@@ -384,8 +390,13 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
         api.get('/expense-workspace/reimbursements', { ...config, params: { year: startOfThis.getFullYear(), month: startOfThis.getMonth() + 1 } }).catch(err => {
           console.error("Error al cargar reintegros:", err);
           return { data: [] };
+        }),
+        api.get('/card-statements/payments', { ...config, params: { year: startOfThis.getFullYear(), month: startOfThis.getMonth() + 1 } }).catch(err => {
+          console.error("Error al cargar pagos de resúmenes:", err);
+          return { data: [] };
         })
       ]);
+      setCardStatementPayments(cardPaymentsRes.data || []);
       
       const incomes = incomesRes.data.map(i => ({ ...i, type: "ingreso" }));
       const expenses = expensesRes.data
@@ -880,8 +891,9 @@ import { filterByMonth, sumIncomes, sumExpenses, sumReimbursements, sumExpensesB
               <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 border-l-4 border-red-500">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-gray-600 dark:text-white text-sm font-medium">Total Gastos</p>
+                    <p className="text-gray-600 dark:text-white text-sm font-medium">Salidas del mes</p>
                     <p className="text-2xl font-bold text-red-600">{formatCurrency(totalExpenses)}</p>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Incluye pagos reales de resúmenes</p>
                   </div>
                   <div className="bg-red-100 p-3 rounded-full">
                     <TrendingDown className="w-6 h-6 text-red-600" />
