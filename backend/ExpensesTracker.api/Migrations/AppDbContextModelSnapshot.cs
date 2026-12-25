@@ -1077,7 +1077,7 @@ namespace ExpensesTracker.api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("billid");
 
-                    b.Property<DateTime>("Date")
+                    b.Property<DateTime?>("Date")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("date");
 

@@ -59,7 +59,7 @@ public class SharedServiceReimbursement
     public SharedServiceBill Bill { get; set; } = null!;
     public string ParticipantName { get; set; } = string.Empty;
     public decimal Amount { get; set; }
-    public DateTime Date { get; set; }
+    public DateTime? Date { get; set; }
     public string? Note { get; set; }
 }
 
