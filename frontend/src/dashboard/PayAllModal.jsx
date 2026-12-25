@@ -39,6 +39,7 @@ export default function PayAllModal({ cuotas, selMonth, onClose, onConfirm }) {
 
                 {/* Body - scrollable */}
                 <div className="overflow-y-auto flex-1 p-6 space-y-4">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">Esta acción marca como pagadas las cuotas pendientes del período. Para registrar el pago real de una tarjeta, usá la sección Resúmenes de tarjeta.</p>
                     {cuotas.length === 0 ? (
                         <div className="text-center py-12 text-gray-500 dark:text-gray-400">
                             <p>No hay cuotas pendientes para este mes.</p>
@@ -95,7 +96,7 @@ export default function PayAllModal({ cuotas, selMonth, onClose, onConfirm }) {
                 {/* Footer */}
                 <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-b-2xl">
                     <div>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">Total a pagar</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400">Total de cuotas</p>
                         <p className="text-2xl font-bold text-green-600 dark:text-green-400">{formatCurrency(totalAPagar)}</p>
                     </div>
                     <button
@@ -114,7 +115,7 @@ export default function PayAllModal({ cuotas, selMonth, onClose, onConfirm }) {
                         ) : (
                             <>
                                 <CheckCircle className="w-5 h-5" />
-                                <span>Pagar Todo</span>
+                                <span>Marcar cuotas como pagadas</span>
                             </>
                         )}
                     </button>

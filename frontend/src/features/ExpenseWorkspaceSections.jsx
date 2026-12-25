@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Archive, CalendarDays, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { Archive, CalendarDays, ChevronDown, ChevronRight, CreditCard, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import api from '../api/axios.config.js';
 import { getCategoriesFlat } from '../services/categoriesService';
 import formatCurrency from '../utils/format.js';
@@ -252,11 +252,169 @@ function TaxSection() {
   </section>;
 }
 
+function CardStatementsSection() {
+  const [cards, setCards] = useState([]);
+  const [statements, setStatements] = useState([]);
+  const [expandedStatements, setExpandedStatements] = useState(() => new Set());
+  const [initializedStatements, setInitializedStatements] = useState(false);
+  const [exactOnlyLines, setExactOnlyLines] = useState(() => new Set());
+  const [candidates, setCandidates] = useState({ expenses: [], quotas: [] });
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [allocationForms, setAllocationForms] = useState({});
+  const [editingAllocation, setEditingAllocation] = useState(null);
+  const [allocationCandidates, setAllocationCandidates] = useState({ expenses: [], quotas: [] });
+  const [shareExpense, setShareExpense] = useState(null);
+  const [paymentForm, setPaymentForm] = useState(null);
+
+  const refresh = async () => {
+    setLoading(true); setError('');
+    try {
+      const [c, s, matches] = await Promise.all([api.get('/CreditCards'), api.get('/card-statements'), api.get('/card-statements/candidates')]);
+      setCards(c.data); setStatements(s.data); setCandidates(matches.data);
+      if (!initializedStatements && s.data.length) {
+        setExpandedStatements(new Set([s.data[0].id]));
+        setInitializedStatements(true);
+      }
+    } catch (e) { setError(getErrorMessage(e, 'No se pudieron cargar los resúmenes.')); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { refresh(); }, []);
+
+  const createStatement = async (event) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      await api.post('/card-statements', {
+        creditCardId: Number(form.cardId), closingDate: asLocalDate(form.closing), dueDate: asLocalDate(form.due),
+        previousBalance: form.previousBalance ? Number(form.previousBalance) : null,
+        totalDue: form.totalDue ? Number(form.totalDue) : null, sourceFileName: form.sourceFileName || null,
+        lines: form.lines.filter(l => l.description.trim() && l.amount).map((l, i) => ({
+          sequence: i + 1, transactionDate: asLocalDate(l.date), description: l.description,
+          kind: l.kind, amount: Number(l.amount), installmentNumber: l.installmentNumber ? Number(l.installmentNumber) : null,
+          installmentCount: l.installmentCount ? Number(l.installmentCount) : null, coupon: l.coupon || null
+        }))
+      });
+      setForm(null); await refresh();
+    } catch (e) { setError(getErrorMessage(e, 'No se pudo guardar el resumen.')); }
+    finally { setBusy(false); }
+  };
+  const editAllocation = async (line, allocation) => {
+    setError(''); setBusy(true);
+    try {
+      const response = await api.get(`/card-statements/candidates?allocationId=${allocation.id}`);
+      setAllocationCandidates(response.data);
+      setEditingAllocation({ line, allocation, value: allocation.pagoCuotaId ? `q:${allocation.pagoCuotaId}` : `e:${allocation.expenseId}` });
+      setAllocationForms({ ...allocationForms, [`${line.id}-${allocation.id}-amount`]: String(allocation.amount) });
+    } catch (e) { setError(getErrorMessage(e, 'No se pudo cargar la edición del vínculo.')); }
+    finally { setBusy(false); }
+  };
+  const addAllocation = async (line, value, allocationId = null) => {
+    if (!value) return;
+    const [kind, id] = value.split(':');
+    const amountKey = `${line.id}-${allocationId ?? 'new'}-amount`;
+    const amount = Number(allocationForms[amountKey] ?? (allocationId ? line.allocations.find(a => a.id === allocationId)?.amount : line.amount));
+    setBusy(true); setError('');
+    try {
+      await api.put(`/card-statements/lines/${line.id}/allocation`, {
+        amount, expenseId: kind === 'e' ? Number(id) : null,
+        pagoCuotaId: kind === 'q' ? Number(id) : null, allocationId
+      });
+      setEditingAllocation(null);
+      await refresh();
+    } catch (e) { setError(getErrorMessage(e, 'No se pudo vincular el movimiento.')); }
+    finally { setBusy(false); }
+  };
+  const deleteAllocation = async allocation => {
+    if (!window.confirm('¿Quitar este vínculo? El gasto y la cuota no se borran.')) return;
+    setBusy(true); setError('');
+    try { await api.delete(`/card-statements/allocations/${allocation.id}`); await refresh(); }
+    catch (e) { setError(getErrorMessage(e, 'No se pudo quitar el vínculo.')); }
+    finally { setBusy(false); }
+  };
+  const toggleStatement = statementId => setExpandedStatements(current => {
+    const next = new Set(current);
+    if (next.has(statementId)) next.delete(statementId); else next.add(statementId);
+    return next;
+  });
+  const toggleExactOnly = lineId => setExactOnlyLines(current => {
+    const next = new Set(current);
+    if (next.has(lineId)) next.delete(lineId); else next.add(lineId);
+    return next;
+  });
+  const openPaymentForm = statement => {
+    const remaining = statement.totalDue == null ? '' : Math.max(0, statement.totalDue - (statement.totalPaid || 0)).toFixed(2);
+    setError('');
+    setPaymentForm({ statement, amount: remaining, paidAt: today(), note: '' });
+  };
+  const saveStatementPayment = async event => {
+    event.preventDefault();
+    if (!paymentForm) return;
+    setBusy(true); setError('');
+    try {
+      await api.post(`/card-statements/${paymentForm.statement.id}/payments`, {
+        amount: Number(paymentForm.amount), paidAt: asLocalDate(paymentForm.paidAt), note: paymentForm.note || null
+      });
+      setPaymentForm(null);
+      await refresh();
+    } catch (e) { setError(getErrorMessage(e, 'No se pudo registrar el pago del resumen.')); }
+    finally { setBusy(false); }
+  };
+  const deleteStatementPayment = async (statement, payment) => {
+    if (!window.confirm(`¿Eliminar el pago de ${formatCurrency(payment.amount)} del ${new Date(payment.paidAt).toLocaleDateString('es-AR', { timeZone: 'UTC' })}?`)) return;
+    setBusy(true); setError('');
+    try { await api.delete(`/card-statements/${statement.id}/payments/${payment.id}`); await refresh(); }
+    catch (e) { setError(getErrorMessage(e, 'No se pudo eliminar el pago del resumen.')); }
+    finally { setBusy(false); }
+  };
+  const newLine = () => ({ date: today(), description: '', amount: '', kind: 'Purchase', installmentNumber: '', installmentCount: '', coupon: '' });
+
+  return <section className="space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-2xl font-bold dark:text-white">Resúmenes de tarjeta</h2><p className="mt-1 text-sm text-gray-500 dark:text-gray-300">Compará cada movimiento con tus gastos y cuotas. El pago del resumen no vuelve a registrarse como gasto.</p></div><button onClick={() => { setError(''); setForm({ cardId: cards[0]?.id || '', closing: today(), due: today(), previousBalance: '', totalDue: '', sourceFileName: '', lines: [newLine()] }); }} disabled={!cards.length} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"><Plus size={18}/> Cargar resumen</button></div>
+    {error && <ErrorLine>{error}</ErrorLine>}
+    {loading ? <div className={cardClass}>Cargando resúmenes…</div> : statements.length === 0 ? <div className={`${cardClass} py-12 text-center`}><CreditCard className="mx-auto mb-3 text-blue-500"/><h3 className="font-semibold dark:text-white">Todavía no hay resúmenes cargados</h3><p className="mt-1 text-sm text-gray-500">Agregá un resumen y conciliá sus movimientos con gastos existentes. No se crean gastos duplicados.</p></div> : <div className="space-y-4">{statements.map(statement => { const purchases = statement.lines.filter(line => line.kind === 'Purchase'); const reconciledCount = purchases.filter(line => Math.round(line.allocations.reduce((sum, a) => sum + a.amount, 0) * 100) >= Math.round(line.amount * 100)).length; const pendingCents = purchases.reduce((sum, line) => sum + Math.max(0, Math.round(line.amount * 100) - line.allocations.reduce((partial, a) => partial + Math.round(a.amount * 100), 0)), 0); return <article key={statement.id} className={cardClass}><button type="button" onClick={() => toggleStatement(statement.id)} aria-expanded={expandedStatements.has(statement.id)} className="mb-3 flex w-full items-center justify-between gap-3 border-b border-gray-200 pb-3 text-left dark:border-gray-700"><div className="flex items-center gap-3"><span className="text-gray-500">{expandedStatements.has(statement.id) ? <ChevronDown size={18}/> : <ChevronRight size={18}/>}</span><div><h3 className="font-semibold dark:text-white">{statement.cardName || 'Tarjeta'} · {new Date(statement.closingDate).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3><p className="text-xs text-gray-500">Cierre {new Date(statement.closingDate).toLocaleDateString('es-AR', { timeZone: 'UTC' })} · Vence {new Date(statement.dueDate).toLocaleDateString('es-AR', { timeZone: 'UTC' })}{statement.sourceFileName ? ` · ${statement.sourceFileName}` : ''}</p><p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Pago del resumen: {statement.paymentStatus === 'Paid' ? 'Pagado' : statement.paymentStatus === 'Partial' ? 'Pago parcial' : statement.paymentStatus === 'NoAmount' ? 'Sin importe informado' : 'Sin pagos'}{statement.totalDue != null ? ` · Abonado ${formatCurrency(statement.totalPaid || 0)} · Pendiente ${formatCurrency(statement.outstandingBalance || 0)}` : ''}</p><p className="mt-1 text-xs font-medium text-gray-600 dark:text-gray-300">{purchases.length === 0 ? 'Sin compras para conciliar' : reconciledCount === purchases.length ? 'Todo conciliado' : `${reconciledCount} de ${purchases.length} compras conciliadas · Pendiente ${formatCurrency(pendingCents / 100)}`}</p></div><div className="text-right text-sm dark:text-gray-200">Total del resumen: <strong>{statement.totalDue == null ? 'Sin informar' : formatCurrency(statement.totalDue)}</strong></div></div></button>{expandedStatements.has(statement.id) && <div className="space-y-3">{(statement.totalDue != null || statement.payments?.length > 0) && <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 dark:border-gray-700 dark:bg-gray-900/40"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold dark:text-white">Pagos del resumen</p><p className="text-xs text-gray-600 dark:text-gray-300">{statement.paymentStatus === 'Paid' ? 'Resumen pagado' : statement.totalDue == null ? 'Registrá el importe total del resumen para controlar el saldo' : `${statement.paymentStatus === 'Partial' ? 'Saldo pendiente' : 'Pendiente'}: ${formatCurrency(statement.outstandingBalance || 0)}`}</p></div><button type="button" onClick={() => openPaymentForm(statement)} disabled={busy || statement.paymentStatus === 'Paid'} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Registrar pago</button></div>{statement.payments?.length > 0 && <div className="mt-3 space-y-2">{statement.payments.map(payment => <div key={payment.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-2 text-sm dark:border-gray-700"><span>{new Date(payment.paidAt).toLocaleDateString('es-AR', { timeZone: 'UTC' })} · {formatCurrency(payment.amount)}{payment.note ? ` · ${payment.note}` : ''}</span><button type="button" disabled={busy} onClick={() => deleteStatementPayment(statement, payment)} className="rounded border px-2 py-1 text-xs text-red-600 dark:border-gray-600 dark:text-red-300">Eliminar</button></div>)}</div>}</div>}{statement.lines.filter(line => line.kind !== 'Payment').map(line => { const matched = (line.allocations || []).reduce((sum, a) => sum + a.amount, 0); const remaining = Math.max(0, line.amount - matched); const exactOnly = exactOnlyLines.has(line.id); const matchingExpenses = candidates.expenses.filter(x => !exactOnly || Math.round(x.amount * 100) === Math.round(remaining * 100)); const matchingQuotas = candidates.quotas.filter(x => (!line.installmentNumber || x.nroCuota === line.installmentNumber) && (!exactOnly || Math.round(x.montoCuota * 100) === Math.round(remaining * 100))); return <div key={line.id} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700"><div className="flex flex-wrap justify-between gap-2"><div><p className="font-medium dark:text-white">{line.description}</p><p className="text-xs text-gray-500">{new Date(line.transactionDate).toLocaleDateString('es-AR', { timeZone: 'UTC' })}{line.installmentNumber ? ` · Cuota ${line.installmentNumber}/${line.installmentCount}` : ''} · {line.kind === 'Payment' ? 'Pago de resumen' : line.kind === 'Credit' ? 'Crédito' : 'Compra'}</p></div><div className="text-right"><strong className="dark:text-white">{formatCurrency(line.amount)}</strong><p className={`text-xs ${line.kind !== 'Purchase' ? 'text-gray-500' : matched >= line.amount ? 'text-green-600' : 'text-amber-600'}`}>{line.kind !== 'Purchase' ? 'No es un gasto' : matched >= line.amount ? 'Conciliado' : `Pendiente ${formatCurrency(remaining)}`}</p></div></div>{line.kind === 'Purchase' && remaining > 0 && <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" aria-pressed={exactOnly} onClick={() => { toggleExactOnly(line.id); setAllocationForms({ ...allocationForms, [`${line.id}-new-amount`]: remaining.toFixed(2) }); }} className={`rounded-lg border px-3 py-2 text-sm font-medium ${exactOnly ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-200' : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300'}`}>Solo importe exacto</button><select disabled={busy} className={`${inputClass} min-w-64 flex-1`} defaultValue="" onChange={e => addAllocation(line, e.target.value)}><option value="">Vincular gasto o cuota ({formatCurrency(remaining)} disponibles)…</option>{!line.installmentNumber && <optgroup label="Gastos">{matchingExpenses.map(x => <option key={`e${x.id}`} value={`e:${x.id}`}>{x.description} · {formatCurrency(x.amount)} · {new Date(x.date).toLocaleDateString('es-AR', { timeZone: 'UTC' })}</option>)}</optgroup>}<optgroup label={line.installmentNumber ? `Cuota ${line.installmentNumber}` : 'Cuotas'}>{matchingQuotas.map(x => <option key={`q${x.id}`} value={`q:${x.id}`}>{x.description} · cuota {x.nroCuota} · {formatCurrency(x.montoCuota)}</option>)}</optgroup></select>{exactOnly && (line.installmentNumber ? matchingQuotas.length === 0 : matchingExpenses.length === 0 && matchingQuotas.length === 0) && <span className="text-sm text-gray-500">No hay coincidencias exactas disponibles. Desactivá el filtro para ver todos los importes.</span>}<input aria-label="Importe a conciliar" disabled={exactOnly} type="number" min="0.01" max={remaining} step="0.01" className={`${inputClass} w-36 disabled:opacity-60`} placeholder="Importe" value={allocationForms[`${line.id}-new-amount`] ?? remaining.toFixed(2)} onChange={e => setAllocationForms({ ...allocationForms, [`${line.id}-new-amount`]: e.target.value })}/></div>}{line.allocations?.length > 0 && <div className="mt-2 space-y-1 text-xs text-gray-500">{line.allocations.map(a => <div key={a.id} className="flex flex-wrap items-center gap-2"><button type="button" disabled={busy} onClick={() => editAllocation(line, a)} className="rounded border px-2 py-1 text-left text-xs text-blue-600 dark:border-gray-600 dark:text-blue-300">Editar vínculo: {a.pagoCuotaId ? `${a.quotaDescription || 'Gasto'} · cuota ${a.quotaNumber}` : (a.expenseDescription || `Gasto #${a.expenseId}`)} · {formatCurrency(a.amount)}</button><button type="button" disabled={busy} onClick={() => deleteAllocation(a)} className="rounded border px-2 py-1 text-xs text-red-600 dark:border-gray-600 dark:text-red-300">Quitar vínculo</button>{a.expenseId && <button type="button" onClick={() => setShareExpense({ id: a.expenseId, description: candidates.expenses.find(e => e.id === a.expenseId)?.description || `Gasto #${a.expenseId}` })} className="rounded border px-2 py-1 text-xs text-blue-600 dark:border-gray-600 dark:text-blue-300">Partes y reintegros</button>}</div>)}</div>}</div>; })}</div>}</article>; })}</div>}
+    {paymentForm && <Modal title="Registrar pago del resumen" onClose={() => setPaymentForm(null)}><form onSubmit={saveStatementPayment} className="space-y-3"><p className="text-sm text-gray-600 dark:text-gray-300">{paymentForm.statement.cardName} · vencía el {new Date(paymentForm.statement.dueDate).toLocaleDateString('es-AR', { timeZone: 'UTC' })}{paymentForm.statement.totalDue != null ? ` · saldo ${formatCurrency(paymentForm.statement.outstandingBalance || 0)}` : ''}</p><Field label="Importe pagado"><input required type="number" min="0.01" max={paymentForm.statement.outstandingBalance || undefined} step="0.01" className={inputClass} value={paymentForm.amount} onChange={event => setPaymentForm({ ...paymentForm, amount: event.target.value })}/></Field><Field label="Fecha real de pago"><input required type="date" max={today()} className={inputClass} value={paymentForm.paidAt} onChange={event => setPaymentForm({ ...paymentForm, paidAt: event.target.value })}/></Field><Field label="Nota (opcional)"><input className={inputClass} value={paymentForm.note} onChange={event => setPaymentForm({ ...paymentForm, note: event.target.value })}/></Field><ErrorLine>{error}</ErrorLine><div className="flex justify-end gap-2"><button type="button" onClick={() => setPaymentForm(null)} className="rounded-lg border px-4 py-2 dark:border-gray-600 dark:text-white">Cancelar</button><button disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white">Guardar pago</button></div></form></Modal>}{editingAllocation && <Modal title="Corregir vínculo" onClose={() => setEditingAllocation(null)}><form onSubmit={event => { event.preventDefault(); addAllocation(editingAllocation.line, editingAllocation.value, editingAllocation.allocation.id); }} className="space-y-3"><p className="text-sm text-gray-600 dark:text-gray-300">{editingAllocation.line.description}{editingAllocation.line.installmentNumber ? ` · el resumen indica cuota ${editingAllocation.line.installmentNumber}/${editingAllocation.line.installmentCount}` : ''}</p>{editingAllocation.line.installmentNumber && (!editingAllocation.allocation.pagoCuotaId || editingAllocation.allocation.quotaNumber !== editingAllocation.line.installmentNumber) && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{editingAllocation.allocation.pagoCuotaId ? `El vínculo actual es la cuota ${editingAllocation.allocation.quotaNumber}` : 'El vínculo actual apunta al gasto completo'}, pero el resumen indica la cuota {editingAllocation.line.installmentNumber}. Elegí la cuota correspondiente.</p>}<Field label="Gasto o cuota"><select required className={inputClass} value={editingAllocation.value} onChange={event => setEditingAllocation({ ...editingAllocation, value: event.target.value })}><option value="">Seleccionar gasto o cuota</option>{editingAllocation.allocation.expenseId && !editingAllocation.allocation.pagoCuotaId && <option value={`e:${editingAllocation.allocation.expenseId}`}>Vínculo actual · {editingAllocation.allocation.expenseDescription || `Gasto #${editingAllocation.allocation.expenseId}`}</option>}{!editingAllocation.line.installmentNumber && <optgroup label="Gastos">{allocationCandidates.expenses.map(x => <option key={`e${x.id}`} value={`e:${x.id}`}>{x.description} · {formatCurrency(x.amount)} · {new Date(x.date).toLocaleDateString('es-AR', { timeZone: 'UTC' })}</option>)}</optgroup>}<optgroup label={editingAllocation.line.installmentNumber ? `Cuotas ${editingAllocation.line.installmentNumber} del mismo número` : 'Cuotas'}>{allocationCandidates.quotas.filter(x => !editingAllocation.line.installmentNumber || x.nroCuota === editingAllocation.line.installmentNumber || x.id === editingAllocation.allocation.pagoCuotaId).map(x => <option key={`q${x.id}`} value={`q:${x.id}`}>{x.description} · cuota {x.nroCuota} · {formatCurrency(x.montoCuota)}</option>)}</optgroup></select></Field><Field label="Importe vinculado"><input required type="number" min="0.01" max={Math.max(0.01, editingAllocation.line.amount - editingAllocation.line.allocations.filter(x => x.id !== editingAllocation.allocation.id).reduce((sum, x) => sum + x.amount, 0))} step="0.01" className={inputClass} value={allocationForms[`${editingAllocation.line.id}-${editingAllocation.allocation.id}-amount`] ?? editingAllocation.allocation.amount} onChange={event => setAllocationForms({ ...allocationForms, [`${editingAllocation.line.id}-${editingAllocation.allocation.id}-amount`]: event.target.value })}/></Field><ErrorLine>{error}</ErrorLine><div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingAllocation(null)} className="rounded-lg border px-4 py-2 dark:border-gray-600 dark:text-white">Cancelar</button><button disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white">Guardar vínculo</button></div></form></Modal>}
+    {shareExpense && <ExpenseSharingManager expense={shareExpense} onClose={() => setShareExpense(null)} onSaved={refresh}/>}{form && <Modal title="Cargar resumen de tarjeta" onClose={() => setForm(null)} wide><form onSubmit={createStatement} className="space-y-4"><div className="grid gap-3 sm:grid-cols-2"><Field label="Tarjeta"><select required className={inputClass} value={form.cardId} onChange={e => setForm({ ...form, cardId: e.target.value })}>{cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field><Field label="Fecha de cierre"><input type="date" required className={inputClass} value={form.closing} onChange={e => setForm({ ...form, closing: e.target.value })}/></Field><Field label="Vencimiento"><input type="date" required className={inputClass} value={form.due} onChange={e => setForm({ ...form, due: e.target.value })}/></Field><Field label="Total a pagar"><input type="number" min="0" step="0.01" className={inputClass} value={form.totalDue} onChange={e => setForm({ ...form, totalDue: e.target.value })}/></Field><Field label="Saldo anterior"><input type="number" min="0" step="0.01" className={inputClass} value={form.previousBalance} onChange={e => setForm({ ...form, previousBalance: e.target.value })}/></Field><Field label="Nombre del archivo (opcional)"><input className={inputClass} value={form.sourceFileName} onChange={e => setForm({ ...form, sourceFileName: e.target.value })}/></Field></div><div className="flex items-center justify-between"><h4 className="font-semibold dark:text-white">Movimientos</h4><button type="button" onClick={() => setForm({ ...form, lines: [...form.lines, newLine()] })} className="text-sm font-semibold text-blue-600">+ Agregar movimiento</button></div><div className="max-h-[40vh] space-y-3 overflow-y-auto">{form.lines.map((line, i) => <div key={i} className="grid gap-2 rounded-lg border p-3 dark:border-gray-700 sm:grid-cols-6"><input aria-label="Descripción" required className={`${inputClass} sm:col-span-2`} placeholder="Descripción" value={line.description} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, description: e.target.value } : x) })}/><input aria-label="Fecha de compra" type="date" required className={inputClass} value={line.date} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, date: e.target.value } : x) })}/><input aria-label="Importe" type="number" required min="0.01" step="0.01" className={inputClass} placeholder="Importe" value={line.amount} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, amount: e.target.value } : x) })}/><select aria-label="Tipo de movimiento" className={inputClass} value={line.kind} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, kind: e.target.value } : x) })}><option value="Purchase">Compra</option><option value="Payment">Pago de resumen</option><option value="Credit">Crédito</option></select><button type="button" disabled={form.lines.length === 1} onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })} className="rounded-lg border text-gray-500 disabled:opacity-30" aria-label="Quitar movimiento"><Trash2 size={18} className="mx-auto"/></button>{line.kind === 'Purchase' && <div className="grid gap-2 sm:col-span-6 sm:grid-cols-3"><input aria-label="Número de cuota" type="number" min="1" className={inputClass} placeholder="N.º cuota (opcional)" value={line.installmentNumber} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, installmentNumber: e.target.value } : x) })}/><input aria-label="Cantidad de cuotas" type="number" min="1" className={inputClass} placeholder="Total cuotas" value={line.installmentCount} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, installmentCount: e.target.value } : x) })}/><input aria-label="Cupón" className={inputClass} placeholder="Cupón (opcional)" value={line.coupon} onChange={e => setForm({ ...form, lines: form.lines.map((x, j) => j === i ? { ...x, coupon: e.target.value } : x) })}/></div>}</div>)}</div><ErrorLine>{error}</ErrorLine><div className="flex justify-end gap-2"><button type="button" onClick={() => setForm(null)} className="rounded-lg border px-4 py-2 dark:border-gray-600 dark:text-white">Cancelar</button><button disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white">Guardar resumen</button></div></form></Modal>}
+  </section>;
+}
+
+function ExpenseSharingManager({ expense, onClose, onSaved }) {
+  const [shares, setShares] = useState([]);
+  const [reimbursements, setReimbursements] = useState([]);
+  const [transfer, setTransfer] = useState({ participantName: '', amount: '', receivedAt: today(), historicalUndated: false, note: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const refresh = async () => {
+    try { const res = await api.get(`/card-statements/expenses/${expense.id}/shares`); setShares(res.data.shares.map(s => ({ participantName: s.participantName, amount: s.agreedAmount }))); setReimbursements(res.data.reimbursements); }
+    catch (e) { setError(getErrorMessage(e, 'No se pudieron cargar las partes.')); }
+  };
+  useEffect(() => { refresh(); }, [expense.id]);
+  const saveShares = async () => {
+    setBusy(true); setError('');
+    try { await api.put(`/card-statements/expenses/${expense.id}/shares`, { shares: shares.map(s => ({ participantName: s.participantName, amount: Number(s.amount) })) }); await refresh(); onSaved(); }
+    catch (e) { setError(getErrorMessage(e, 'No se pudieron guardar las partes.')); }
+    finally { setBusy(false); }
+  };
+  const addTransfer = async (event) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { await api.post(`/card-statements/expenses/${expense.id}/reimbursements`, { ...transfer, amount: Number(transfer.amount), receivedAt: transfer.historicalUndated ? null : asLocalDate(transfer.receivedAt) }); setTransfer({ ...transfer, amount: '', note: '' }); await refresh(); onSaved(); }
+    catch (e) { setError(getErrorMessage(e, 'No se pudo registrar la transferencia.')); }
+    finally { setBusy(false); }
+  };
+  return <Modal title="Partes y reintegros" onClose={onClose}>
+    <div className="space-y-4"><p className="text-sm text-gray-500">{expense.description}</p><div className="space-y-2"><h4 className="font-semibold dark:text-white">Parte de cada integrante</h4>{shares.map((share, i) => <div key={i} className="grid grid-cols-[1fr_130px_auto] gap-2"><input className={inputClass} aria-label="Nombre del integrante" placeholder="Integrante" value={share.participantName} onChange={e => setShares(shares.map((x,j)=>j===i?{...x,participantName:e.target.value}:x))}/><input className={inputClass} aria-label="Parte acordada" type="number" min="0.01" step="0.01" placeholder="Importe" value={share.amount} onChange={e => setShares(shares.map((x,j)=>j===i?{...x,amount:e.target.value}:x))}/><button type="button" className="px-2 text-gray-500" aria-label="Quitar integrante" onClick={() => setShares(shares.filter((_,j)=>j!==i))}><Trash2 size={18}/></button></div>)}<button type="button" onClick={() => setShares([...shares,{ participantName: '', amount: '' }])} className="text-sm font-semibold text-blue-600">+ Agregar integrante</button><button disabled={busy} onClick={saveShares} className="ml-3 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Guardar partes</button></div>
+      <div className="border-t pt-3 dark:border-gray-700"><h4 className="mb-2 font-semibold dark:text-white">Transferencias recibidas</h4>{reimbursements.map(r => <p key={r.id} className="flex justify-between text-sm"><span>{r.participantName} · {r.historicalUndated ? 'fecha no registrada' : new Date(r.receivedAt).toLocaleDateString('es-AR', { timeZone: 'UTC' })}</span><strong className="text-green-600">{formatCurrency(r.amount)}</strong></p>)}<form onSubmit={addTransfer} className="mt-3 space-y-2"><select required className={inputClass} value={transfer.participantName} onChange={e => setTransfer({ ...transfer, participantName: e.target.value })}><option value="">Seleccionar integrante</option>{shares.map(s => <option key={s.participantName} value={s.participantName}>{s.participantName}</option>)}</select><input required className={inputClass} type="number" min="0.01" step="0.01" placeholder="Monto recibido" value={transfer.amount} onChange={e => setTransfer({ ...transfer, amount: e.target.value })}/><label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300"><input type="checkbox" checked={transfer.historicalUndated} onChange={e => setTransfer({ ...transfer, historicalUndated: e.target.checked })}/>Transferencia histórica, sin fecha exacta</label>{!transfer.historicalUndated && <input required type="date" max={today()} className={inputClass} value={transfer.receivedAt} onChange={e => setTransfer({ ...transfer, receivedAt: e.target.value })}/>}<input className={inputClass} placeholder="Nota (opcional)" value={transfer.note} onChange={e => setTransfer({ ...transfer, note: e.target.value })}/><ErrorLine>{error}</ErrorLine><button disabled={busy || !shares.length} className="rounded-lg border px-3 py-2 text-sm font-semibold text-blue-600 dark:border-gray-600">Registrar transferencia</button></form></div>
+    </div>
+  </Modal>;
+}
+
 function Field({ label, children }) { return <label className="block"><span className={labelClass}>{label}</span>{children}</label>; }
 function Modal({ title, onClose, children, wide = false }) { return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"><div className={`max-h-[92vh] w-full ${wide ? 'max-w-5xl' : 'max-w-xl'} overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl dark:bg-gray-800`}><div className="mb-4 flex items-center justify-between"><h3 className="text-xl font-bold dark:text-white">{title}</h3><button aria-label="Cerrar" onClick={onClose} className="text-gray-500"><X/></button></div>{children}</div></div>; }
 
 export default function ExpenseWorkspaceSections({ section }) {
   if (section === 'servicios') return <ServiceSection/>;
   if (section === 'impuestos') return <TaxSection/>;
+  if (section === 'resumenes') return <CardStatementsSection/>;
   return null;
 }

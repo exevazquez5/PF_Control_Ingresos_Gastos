@@ -591,6 +591,13 @@ public class ExpensesController : ControllerBase
             .ToListAsync();
 
         var expenseIds = cuotasPagadas.Select(pc => pc.ExpenseId).Distinct().ToList();
+        var quotaIds = cuotasPagadas.Select(pc => pc.Id).ToList();
+        var coveredQuotaIds = (await _context.CardStatementLineAllocations
+            .Where(a => a.PagoCuotaId.HasValue && quotaIds.Contains(a.PagoCuotaId.Value)
+                && a.StatementLine.Statement.UserId == userId
+                && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == anio && p.PaidAt.Month == mes))
+            .Select(a => a.PagoCuotaId!.Value)
+            .ToListAsync()).ToHashSet();
         var counts = expenseIds.Count == 0
             ? new Dictionary<int, (int Total, int Pagadas)>()
             : await _context.PagosCuotas
@@ -610,6 +617,7 @@ public class ExpensesController : ControllerBase
             {
                 Id = pc.Id,
                 MontoCuota = pc.MontoCuota,
+                CoveredByStatementPayment = coveredQuotaIds.Contains(pc.Id),
                 DueDate = pc.DueDate,
                 PaidAt = pc.PaidAt,
                 AccountingDate = pc.AccountingDate,
@@ -682,7 +690,14 @@ public class ExpensesController : ControllerBase
     private async Task<List<ExpenseDto>> MapExpensesAsync(IEnumerable<Expense> expenses)
     {
         var list = expenses.ToList();
-        var pagosInfo = await _expenseService.GetPagosInfoAsync(list.Select(e => e.Id));
+        var ids = list.Select(e => e.Id).ToList();
+        var pagosInfo = await _expenseService.GetPagosInfoAsync(ids);
+        var coveredExpenseIds = (await _context.CardStatementLineAllocations
+            .Where(a => !a.PagoCuotaId.HasValue && a.ExpenseId.HasValue && ids.Contains(a.ExpenseId.Value)
+                && a.StatementLine.Statement.UserId == a.Expense!.UserId
+                && a.StatementLine.Statement.Payments.Any(p => p.PaidAt.Year == a.Expense.Date.Year && p.PaidAt.Month == a.Expense.Date.Month))
+            .Select(a => a.ExpenseId!.Value)
+            .ToListAsync()).ToHashSet();
 
         return list.Select(e =>
         {
@@ -698,6 +713,7 @@ public class ExpensesController : ControllerBase
                 UserId = e.UserId,
                 Username = e.User?.Username ?? "N/A",
                 TieneCuotas = tieneCuotas,
+                CoveredByStatementPayment = coveredExpenseIds.Contains(e.Id),
                 CreditCardId = e.CreditCardId,
                 FundingSource = e.FundingSource.ToString(),
                 IsDeleted = e.IsDeleted,

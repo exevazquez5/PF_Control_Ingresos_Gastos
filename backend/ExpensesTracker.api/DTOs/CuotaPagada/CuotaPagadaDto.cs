@@ -2,6 +2,7 @@ public class CuotaPagadaDto
 {
     public int Id { get; set; }
     public decimal MontoCuota { get; set; }
+    public bool CoveredByStatementPayment { get; set; }
     public DateTime DueDate { get; set; }
     public DateTime? PaidAt { get; set; }
     public DateTime? AccountingDate { get; set; }

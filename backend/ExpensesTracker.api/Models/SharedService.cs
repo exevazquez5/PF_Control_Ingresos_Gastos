@@ -76,3 +76,87 @@ public class TaxObligation
     public int? ExpenseId { get; set; }
     public Expense? Expense { get; set; }
 }
+
+/// <summary>A monthly card statement snapshot. The payment of the statement is not an expense.</summary>
+public class CardStatement
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int CreditCardId { get; set; }
+    public CreditCard CreditCard { get; set; } = null!;
+    public DateTime ClosingDate { get; set; }
+    public DateTime DueDate { get; set; }
+    public decimal? PreviousBalance { get; set; }
+    public decimal? TotalDue { get; set; }
+    public string? SourceFileName { get; set; }
+    public string? Fingerprint { get; set; }
+    public ICollection<CardStatementLine> Lines { get; set; } = new List<CardStatementLine>();
+    public ICollection<CardStatementPayment> Payments { get; set; } = new List<CardStatementPayment>();
+}
+
+/// <summary>A real cash payment made toward a credit card statement.</summary>
+public class CardStatementPayment
+{
+    public int Id { get; set; }
+    public int CardStatementId { get; set; }
+    public CardStatement CardStatement { get; set; } = null!;
+    public decimal Amount { get; set; }
+    public DateTime PaidAt { get; set; }
+    public string? Note { get; set; }
+}
+
+public class CardStatementLine
+{
+    public int Id { get; set; }
+    public int StatementId { get; set; }
+    public CardStatement Statement { get; set; } = null!;
+    public int Sequence { get; set; }
+    public DateTime TransactionDate { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string Kind { get; set; } = "Purchase";
+    /// <summary>Positive absolute amount. Kind determines whether it increases or reduces the balance.</summary>
+    public decimal Amount { get; set; }
+    public int? InstallmentNumber { get; set; }
+    public int? InstallmentCount { get; set; }
+    public string? Coupon { get; set; }
+    public string Fingerprint { get; set; } = string.Empty;
+    public ICollection<CardStatementLineAllocation> Allocations { get; set; } = new List<CardStatementLineAllocation>();
+}
+
+/// <summary>Links a printed statement line to one or more canonical expenses/installments.</summary>
+public class CardStatementLineAllocation
+{
+    public int Id { get; set; }
+    public int StatementLineId { get; set; }
+    public CardStatementLine StatementLine { get; set; } = null!;
+    public int? ExpenseId { get; set; }
+    public Expense? Expense { get; set; }
+    public int? PagoCuotaId { get; set; }
+    public PagoCuota? PagoCuota { get; set; }
+    public decimal Amount { get; set; }
+}
+
+/// <summary>Snapshot of the portion of a card purchase owed by another household member.</summary>
+public class ExpenseShare
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int ExpenseId { get; set; }
+    public Expense Expense { get; set; } = null!;
+    public string ParticipantName { get; set; } = string.Empty;
+    public decimal AgreedAmount { get; set; }
+}
+
+public class ExpenseReimbursement
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int ExpenseId { get; set; }
+    public Expense Expense { get; set; } = null!;
+    public string ParticipantName { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    /// <summary>Null only for a pre-existing reimbursement whose receipt date is unknown.</summary>
+    public DateTime? ReceivedAt { get; set; }
+    public bool HistoricalUndated { get; set; }
+    public string? Note { get; set; }
+}

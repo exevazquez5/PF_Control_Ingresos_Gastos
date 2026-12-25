@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { parseJwt } from "../utils/jwt";
-import { X, Edit2, Trash2, ChevronLeft, ChevronRight, DollarSign, TrendingUp, List, CheckCircle, Users, ReceiptText } from 'lucide-react';
+import { X, Edit2, Trash2, ChevronLeft, ChevronRight, DollarSign, TrendingUp, List, CheckCircle, Users, ReceiptText, CreditCard } from 'lucide-react';
 import { useTransactionDelete } from '../hooks/useTransactionDelete';
 import { useTransactionEdit } from '../hooks/useTransactionEdit';
 import TransactionModal from "./TransactionModal";
@@ -65,6 +65,7 @@ export default function ExpensesDashboard() {
 
   const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
+  const [cardStatementPayments, setCardStatementPayments] = useState([]);
   const [categories, setCategories] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
   const [incomeSources, setIncomeSources] = useState([]);
@@ -145,8 +146,13 @@ export default function ExpensesDashboard() {
           // La página de gastos no necesita fuentes para funcionar
         }
 
-        const txs = await getExpenses(uid, monthOffset); // <--- uid en vez de userId
+        const targetMonth = new Date(new Date().getFullYear(), new Date().getMonth() + monthOffset, 1);
+        const [txs, payments] = await Promise.all([
+          getExpenses(uid, monthOffset),
+          api.get('/card-statements/payments', { params: { year: targetMonth.getFullYear(), month: targetMonth.getMonth() + 1 } }),
+        ]);
         setTransactions(txs);
+        setCardStatementPayments(payments.data || []);
 
         const cuotas = await fetchCuotasPendientes(uid, monthOffset);
         setCuotasPendientes(cuotas);
@@ -169,7 +175,7 @@ export default function ExpensesDashboard() {
     };
 
     fetchData();
-  }, [monthOffset]);
+  }, [monthOffset, activeSection]);
 
   // para el modal: filtrar ingresos del mes
   const zeroDate = new Date();
@@ -182,8 +188,6 @@ export default function ExpensesDashboard() {
     1
   );
 
-  // últimos 5 movimientos
-  const lastFive = [...transactions].sort((a,b) => parseApiDate(b.date) - parseApiDate(a.date)).slice(0,5);
   
   const nextMonth = new Date(selMonth.getFullYear(), selMonth.getMonth()+1, 1);
   
@@ -191,29 +195,56 @@ export default function ExpensesDashboard() {
     const d = parseApiDate(t.date);
     return d >= selMonth && d < nextMonth;
   });
+  const outflowsOutsideStatements = monthTransactions.filter(t => !t.coveredByStatementPayment);
 
   const categoryColorMap = categories.reduce((acc, cat, index) => {
     acc[cat.id] = getDistinctColor(index);
     return acc;
   }, {});
 
-  // datos para la torta
-  const chartData = categories.map((cat) => {
-  const sum = monthTransactions.filter(t => t.categoryId === cat.id).reduce((a, b) => a + b.amount, 0);
-    return {
-      name: cat.name,
-      value: sum,
-      color: categoryColorMap[cat.id],
-      categoryId: cat.id // ← Mantener referencia al ID original
-    };}).filter(d => d.value > 0);
+  // Use the same cash outflows as the monthly total. Card purchases contribute
+  // through the statement payment's breakdown, never through quota dates.
+  const categoryAmounts = new Map();
+  const addCategoryAmount = (categoryId, categoryName, amount) => {
+    const key = categoryId ?? 'undistributed';
+    const current = categoryAmounts.get(key) || { categoryId: key, name: categoryName || 'Sin distribuir', cents: 0 };
+    current.cents += Math.round(amount * 100);
+    categoryAmounts.set(key, current);
+  };
+  outflowsOutsideStatements.forEach(t =>
+    addCategoryAmount(t.categoryId, categories.find(c => c.id === t.categoryId)?.name || t.categoryName, t.amount));
+  cardStatementPayments.forEach(payment => {
+    const breakdown = payment.categoryBreakdown || [];
+    const breakdownCents = breakdown.reduce((sum, row) => sum + Math.round(row.amount * 100), 0);
+    if (breakdownCents === Math.round(payment.amount * 100)) {
+      breakdown.forEach(row => addCategoryAmount(row.categoryId, row.categoryName, row.amount));
+    } else addCategoryAmount(null, 'Sin distribuir', payment.amount);
+  });
+  const chartData = [...categoryAmounts.values()].filter(row => row.cents > 0).map(row => ({
+    categoryId: row.categoryId, name: row.name, value: row.cents / 100,
+    color: categoryColorMap[row.categoryId] || '#6b7280',
+  }));
 
-  const getFilteredAndSortedTransactions = () => {
+  const getFilteredAndSortedTransactions = (applyFilters = true) => {
+    const cardPaymentMovements = cardStatementPayments.map(payment => ({
+      id: `card-payment-${payment.id}`,
+      description: `Pago de resumen · ${payment.cardName || 'Tarjeta'} · cierre ${new Date(payment.closingDate).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`,
+      amount: payment.amount,
+      date: payment.paidAt,
+      categoryId: 'card-payment',
+      categoryName: 'Pago de resumen',
+      type: 'cardPayment',
+      fundingSource: 'Credit',
+      statementId: payment.cardStatementId,
+    }));
+    const expenseMovements = [...outflowsOutsideStatements, ...cardPaymentMovements];
+
     // Primero filtramos por categoría
-    let filteredTransactions = selectedCategory === "Todos"
-      ? [...monthTransactions]
-      : monthTransactions.filter(tx => tx.categoryName === selectedCategory);
+    let filteredTransactions = !applyFilters || selectedCategory === "Todos"
+      ? expenseMovements
+      : expenseMovements.filter(tx => tx.categoryName === selectedCategory);
 
-    if (selectedFundingSource !== "Todos") {
+    if (applyFilters && selectedFundingSource !== "Todos") {
       filteredTransactions = filteredTransactions.filter(tx => tx.type !== 'reintegro' && tx.fundingSource === selectedFundingSource);
     }
 
@@ -243,7 +274,8 @@ export default function ExpensesDashboard() {
     setOrderByMethod(order);
   };
 
-  const totalExpense = modalList.reduce((sum, t) => sum + t.amount, 0);
+  const cardPaymentsTotal = cardStatementPayments.reduce((sum, payment) => sum + payment.amount, 0);
+  const totalExpense = outflowsOutsideStatements.reduce((sum, t) => sum + t.amount, 0) + cardPaymentsTotal;
 
   const totalIncome = transactions.filter(t => t.type === "ingreso").reduce((sum, t) => sum + t.amount, 0);
 
@@ -277,7 +309,7 @@ export default function ExpensesDashboard() {
       setTransactions(txs);
 
       setShowPayAllModal(false);
-      setSuccessMessage(`${result.cuotasPagadas} cuota${result.cuotasPagadas > 1 ? 's' : ''} pagada${result.cuotasPagadas > 1 ? 's' : ''} — ${formatCurrency(result.totalPagado)}`);
+      setSuccessMessage(`${result.cuotasPagadas} cuota${result.cuotasPagadas > 1 ? 's' : ''} marcada${result.cuotasPagadas > 1 ? 's' : ''} como pagada${result.cuotasPagadas > 1 ? 's' : ''} — ${formatCurrency(result.totalPagado)}`);
       setShowSuccess(true);
       setTimeout(() => setShowSuccess(false), 3000);
     } catch (err) {
@@ -465,6 +497,7 @@ export default function ExpensesDashboard() {
             { id: 'movimientos', label: 'Movimientos', Icon: List },
             { id: 'servicios', label: 'Servicios compartidos', Icon: Users },
             { id: 'impuestos', label: 'Impuestos ARCA', Icon: ReceiptText },
+            { id: 'resumenes', label: 'Resúmenes de tarjeta', Icon: CreditCard },
           ].map(({ id, label, Icon }) => <button key={id} onClick={() => setActiveSection(id)} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 font-semibold transition-colors ${activeSection === id ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-white dark:text-gray-200 dark:hover:bg-gray-700'}`}>{React.createElement(Icon, { size: 18 })}{label}</button>)}
         </nav>
 
@@ -478,6 +511,7 @@ export default function ExpensesDashboard() {
             <ExpensesChart
               chartData={chartData}
               totalExpense={totalExpense}
+              cardPaymentsTotal={cardPaymentsTotal}
               monthLabel={selMonth.toLocaleDateString('es-AR', { year:'numeric', month:'long' })}
               onPrevMonth={() => setMonthOffset(m => m - 1)}
               onNextMonth={() => setMonthOffset(m => m + 1)}
@@ -503,7 +537,7 @@ export default function ExpensesDashboard() {
               </div>
 
               <div className="flex-1 bg-green-50 dark:bg-gray-700 border-l-4 border-green-500 p-4 rounded">
-                <h4 className="text-sm text-gray-600 dark:text-gray-300 mb-2">Pagar resumen</h4>
+                <h4 className="text-sm text-gray-600 dark:text-gray-300 mb-2">Cuotas del período</h4>
                 <button
                   onClick={() => setShowPayAllModal(true)}
                   disabled={cuotasPendientes.length === 0}
@@ -511,7 +545,7 @@ export default function ExpensesDashboard() {
                 >
                   <CheckCircle className="w-5 h-5" />
                   <span>
-                    {cuotasPendientes.length > 0 ? `Pagar ${cuotasPendientes.length} cuota${cuotasPendientes.length > 1 ? 's' : ''}` : 'Sin cuotas pendientes'}
+                    {cuotasPendientes.length > 0 ? `Marcar ${cuotasPendientes.length} cuota${cuotasPendientes.length > 1 ? 's' : ''} como pagada${cuotasPendientes.length > 1 ? 's' : ''}` : 'Sin cuotas pendientes'}
                   </span>
                 </button>
               </div>
@@ -528,7 +562,7 @@ export default function ExpensesDashboard() {
             </div>
             
             <div className="space-y-3">
-              {lastFive.map(tx => (
+              {getFilteredAndSortedTransactions(false).slice(0, 5).map(tx => (
                 <div key={tx.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors">
                   <div className="flex-1 min-w-0 pr-3">
                     <p className="font-medium text-gray-800 dark:text-white truncate">
@@ -612,6 +646,8 @@ export default function ExpensesDashboard() {
           selMonth={selMonth}
           setMonthOffset={setMonthOffset}
           modalList={modalList}
+          monthlyOutflowTotal={totalExpense}
+          cardPaymentsTotal={cardPaymentsTotal}
           categoryColorMap={categoryColorMap}
           handleEdit={handleEdit}
           handleDelete={handleDelete}

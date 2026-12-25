@@ -119,6 +119,200 @@ namespace ExpensesTracker.api.Migrations
                     b.ToTable("budgetcategories", (string)null);
                 });
 
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ClosingDate")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("closingdate");
+
+                    b.Property<int>("CreditCardId")
+                        .HasColumnType("integer")
+                        .HasColumnName("creditcardid");
+
+                    b.Property<DateTime>("DueDate")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("duedate");
+
+                    b.Property<string>("Fingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<decimal?>("PreviousBalance")
+                        .HasColumnType("numeric")
+                        .HasColumnName("previousbalance");
+
+                    b.Property<string>("SourceFileName")
+                        .HasColumnType("text")
+                        .HasColumnName("sourcefilename");
+
+                    b.Property<decimal?>("TotalDue")
+                        .HasColumnType("numeric")
+                        .HasColumnName("totaldue");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("userid");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cardstatements");
+
+                    b.HasIndex("CreditCardId")
+                        .HasDatabaseName("ix_cardstatements_creditcardid");
+
+                    b.HasIndex("UserId", "CreditCardId", "ClosingDate")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cardstatements_userid_creditcardid_closingdate");
+
+                    b.ToTable("cardstatements", (string)null);
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Coupon")
+                        .HasColumnType("text")
+                        .HasColumnName("coupon");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<int?>("InstallmentCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("installmentcount");
+
+                    b.Property<int?>("InstallmentNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("installmentnumber");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<int>("StatementId")
+                        .HasColumnType("integer")
+                        .HasColumnName("statementid");
+
+                    b.Property<DateTime>("TransactionDate")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("transactiondate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cardstatementlines");
+
+                    b.HasIndex("StatementId", "Fingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cardstatementlines_statementid_fingerprint");
+
+                    b.ToTable("cardstatementlines", (string)null);
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementLineAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<int?>("ExpenseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("expenseid");
+
+                    b.Property<int?>("PagoCuotaId")
+                        .HasColumnType("integer")
+                        .HasColumnName("pagocuotaid");
+
+                    b.Property<int>("StatementLineId")
+                        .HasColumnType("integer")
+                        .HasColumnName("statementlineid");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cardstatementlineallocations");
+
+                    b.HasIndex("ExpenseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cardstatementlineallocations_expenseid")
+                        .HasFilter("expenseid IS NOT NULL AND pagocuotaid IS NULL");
+
+                    b.HasIndex("PagoCuotaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cardstatementlineallocations_pagocuotaid")
+                        .HasFilter("pagocuotaid IS NOT NULL");
+
+                    b.HasIndex("StatementLineId")
+                        .HasDatabaseName("ix_cardstatementlineallocations_statementlineid");
+
+                    b.ToTable("cardstatementlineallocations", (string)null);
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementPayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<int>("CardStatementId")
+                        .HasColumnType("integer")
+                        .HasColumnName("cardstatementid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("paidat");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cardstatementpayments");
+
+                    b.HasIndex("CardStatementId", "PaidAt")
+                        .HasDatabaseName("ix_cardstatementpayments_cardstatementid_paidat");
+
+                    b.ToTable("cardstatementpayments", (string)null);
+                });
+
             modelBuilder.Entity("ExpensesTracker.api.Models.Category", b =>
                 {
                     b.Property<int>("Id")
@@ -373,6 +567,56 @@ namespace ExpensesTracker.api.Migrations
                     b.ToTable("expenses", (string)null);
                 });
 
+            modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseReimbursement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("expenseid");
+
+                    b.Property<bool>("HistoricalUndated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("historicalundated");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<string>("ParticipantName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("participantname");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("receivedat");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("userid");
+
+                    b.HasKey("Id")
+                        .HasName("pk_expensereimbursements");
+
+                    b.HasIndex("ExpenseId")
+                        .HasDatabaseName("ix_expensereimbursements_expenseid");
+
+                    b.HasIndex("UserId", "ReceivedAt")
+                        .HasDatabaseName("ix_expensereimbursements_userid_receivedat");
+
+                    b.ToTable("expensereimbursements", (string)null);
+                });
+
             modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseRuleAssignment", b =>
                 {
                     b.Property<int>("Id")
@@ -430,6 +674,42 @@ namespace ExpensesTracker.api.Migrations
                         .HasDatabaseName("ix_expenseruleassignments_ruleid_year_month");
 
                     b.ToTable("expenseruleassignments", (string)null);
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseShare", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AgreedAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("agreedamount");
+
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("expenseid");
+
+                    b.Property<string>("ParticipantName")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("participantname");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("userid");
+
+                    b.HasKey("Id")
+                        .HasName("pk_expenseshares");
+
+                    b.HasIndex("ExpenseId", "ParticipantName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_expenseshares_expenseid_participantname");
+
+                    b.ToTable("expenseshares", (string)null);
                 });
 
             modelBuilder.Entity("ExpensesTracker.api.Models.Income", b =>
@@ -1030,6 +1310,70 @@ namespace ExpensesTracker.api.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatement", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.CreditCard", "CreditCard")
+                        .WithMany()
+                        .HasForeignKey("CreditCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cardstatements_creditcards_creditcardid");
+
+                    b.Navigation("CreditCard");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementLine", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.CardStatement", "Statement")
+                        .WithMany("Lines")
+                        .HasForeignKey("StatementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cardstatementlines_cardstatements_statementid");
+
+                    b.Navigation("Statement");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementLineAllocation", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.Expense", "Expense")
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cardstatementlineallocations_expenses_expenseid");
+
+                    b.HasOne("PagoCuota", "PagoCuota")
+                        .WithMany()
+                        .HasForeignKey("PagoCuotaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cardstatementlineallocations_pagoscuotas_pagocuotaid");
+
+                    b.HasOne("ExpensesTracker.api.Models.CardStatementLine", "StatementLine")
+                        .WithMany("Allocations")
+                        .HasForeignKey("StatementLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cardstatementlineallocations_cardstatementlines_statementli~");
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("PagoCuota");
+
+                    b.Navigation("StatementLine");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementPayment", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.CardStatement", "CardStatement")
+                        .WithMany("Payments")
+                        .HasForeignKey("CardStatementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_cardstatementpayments_cardstatements_cardstatementid");
+
+                    b.Navigation("CardStatement");
+                });
+
             modelBuilder.Entity("ExpensesTracker.api.Models.Category", b =>
                 {
                     b.HasOne("ExpensesTracker.api.Models.Category", "ParentCategory")
@@ -1119,6 +1463,18 @@ namespace ExpensesTracker.api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseReimbursement", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.Expense", "Expense")
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_expensereimbursements_expenses_expenseid");
+
+                    b.Navigation("Expense");
+                });
+
             modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseRuleAssignment", b =>
                 {
                     b.HasOne("ExpensesTracker.api.Models.Expense", "Expense")
@@ -1147,6 +1503,18 @@ namespace ExpensesTracker.api.Migrations
                     b.Navigation("Rule");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.ExpenseShare", b =>
+                {
+                    b.HasOne("ExpensesTracker.api.Models.Expense", "Expense")
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_expenseshares_expenses_expenseid");
+
+                    b.Navigation("Expense");
                 });
 
             modelBuilder.Entity("ExpensesTracker.api.Models.Income", b =>
@@ -1293,6 +1661,18 @@ namespace ExpensesTracker.api.Migrations
             modelBuilder.Entity("ExpensesTracker.api.Models.Budget", b =>
                 {
                     b.Navigation("Categories");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatement", b =>
+                {
+                    b.Navigation("Lines");
+
+                    b.Navigation("Payments");
+                });
+
+            modelBuilder.Entity("ExpensesTracker.api.Models.CardStatementLine", b =>
+                {
+                    b.Navigation("Allocations");
                 });
 
             modelBuilder.Entity("ExpensesTracker.api.Models.Category", b =>

@@ -30,6 +30,7 @@ export const getExpenses = async (userId, monthOffset = 0) => {
       categoryName: e.categoryName,
       type: "directo",
       fundingSource: e.fundingSource,
+      coveredByStatementPayment: e.coveredByStatementPayment,
       isDeleted: e.isDeleted,
       deletedAt: e.deletedAt,
     }));
@@ -67,6 +68,7 @@ export const fetchCuotasPagadasDelMes = async (userId, offset = 0) => {
         pagadas: cuota.pagadas ?? 0,
         restantes: cuota.restantes ?? 0,
         fundingSource: cuota.fundingSource || 'Income',
+        coveredByStatementPayment: cuota.coveredByStatementPayment,
       }));
 
     } catch (err) {
