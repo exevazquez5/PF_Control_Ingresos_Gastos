@@ -6,6 +6,8 @@ import TransactionModal from '../features/TransactionModal';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 import ErrorModal from "./ErrorModal";
 import BudgetCard from './BudgetCard';
+import PersonalExpenseMetric from '../components/expenses/PersonalExpenseMetric';
+import { usePersonalExpenseTotal } from '../hooks/usePersonalExpenseTotal';
 import CategoriesSettings from '../settings/CategoriesSettings';
 import { parseJwt } from '../utils/jwt';
 import TimeSeriesChart from './TimeSeriesChart';
@@ -116,9 +118,10 @@ import { filterByMonth, sumIncomes, sumReimbursements, sumExpensesByFundingSourc
   const totalIncome = sumIncomes(periodTransactions);
 
   const outflowsOutsideStatements = periodTransactions
-    .filter(t => (t.type === 'gasto' || t.type === 'cuota') && !t.coveredByStatementPayment)
-    .reduce((sum, t) => sum + t.amount, 0);
-  const totalExpenses = outflowsOutsideStatements + cardStatementPayments.reduce((sum, payment) => sum + payment.amount, 0);
+    .filter(t => (t.type === 'gasto' || t.type === 'cuota') && !t.coveredByStatementPayment);
+  const totalExpenses = outflowsOutsideStatements.reduce((sum, t) => sum + t.amount, 0)
+    + cardStatementPayments.reduce((sum, payment) => sum + payment.amount, 0);
+  const personalExpense = usePersonalExpenseTotal(totalExpenses, outflowsOutsideStatements, cardStatementPayments, startOfThis, Boolean(userId));
 
   const totalReimbursements = sumReimbursements(periodTransactions);
 
@@ -875,7 +878,7 @@ import { filterByMonth, sumIncomes, sumReimbursements, sumExpensesByFundingSourc
         <div className="mb-8">
           {chartView === 'default' && (
             <>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
               <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 border-l-4 border-green-500">
                 <div className="flex items-center justify-between">
                   <div>
@@ -886,6 +889,10 @@ import { filterByMonth, sumIncomes, sumReimbursements, sumExpensesByFundingSourc
                     <TrendingUp className="w-6 h-6 text-green-600" />
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50 p-8 shadow-lg dark:bg-indigo-950/50">
+                <PersonalExpenseMetric summary={loading ? { loading: true } : personalExpense} />
               </div>
 
               <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 border-l-4 border-red-500">
