@@ -5,6 +5,7 @@ import { parseJwt } from "../utils/jwt";
 import { X, Edit2, Trash2, ChevronLeft, ChevronRight, DollarSign, TrendingUp, List, CheckCircle, Users, ReceiptText, CreditCard } from 'lucide-react';
 import { useTransactionDelete } from '../hooks/useTransactionDelete';
 import { useTransactionEdit } from '../hooks/useTransactionEdit';
+import { usePersonalExpenseTotal } from '../hooks/usePersonalExpenseTotal';
 import TransactionModal from "./TransactionModal";
 import ConfirmDeleteModal from "../dashboard/ConfirmDeleteModal";
 import SuccessModal from "../dashboard/SucessModal";
@@ -276,6 +277,8 @@ export default function ExpensesDashboard() {
 
   const cardPaymentsTotal = cardStatementPayments.reduce((sum, payment) => sum + payment.amount, 0);
   const totalExpense = outflowsOutsideStatements.reduce((sum, t) => sum + t.amount, 0) + cardPaymentsTotal;
+  const personalExpense = usePersonalExpenseTotal(totalExpense, outflowsOutsideStatements, cardStatementPayments, selMonth,
+    Boolean(userId) && activeSection === 'movimientos');
 
   const totalIncome = transactions.filter(t => t.type === "ingreso").reduce((sum, t) => sum + t.amount, 0);
 
@@ -511,6 +514,7 @@ export default function ExpensesDashboard() {
             <ExpensesChart
               chartData={chartData}
               totalExpense={totalExpense}
+              personalExpense={loading ? { loading: true } : personalExpense}
               cardPaymentsTotal={cardPaymentsTotal}
               monthLabel={selMonth.toLocaleDateString('es-AR', { year:'numeric', month:'long' })}
               onPrevMonth={() => setMonthOffset(m => m - 1)}

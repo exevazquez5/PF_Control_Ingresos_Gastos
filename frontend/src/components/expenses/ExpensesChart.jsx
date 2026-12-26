@@ -1,10 +1,12 @@
 import { PieChart as RechartsPieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { ChevronLeft, ChevronRight, DollarSign } from "lucide-react";
 import formatCurrency from "../../utils/format.js"
+import PersonalExpenseMetric from "./PersonalExpenseMetric";
 
 export default function ExpensesChart({ 
   chartData, 
   totalExpense, 
+  personalExpense,
   cardPaymentsTotal = 0,
   monthLabel, 
   onPrevMonth, 
@@ -41,15 +43,20 @@ export default function ExpensesChart({
       <div className="grid lg:grid-cols-2 gap-6 sm:gap-8 items-center">
         {/* Total */}
         <div className="space-y-4">
-          <div className="bg-gradient-to-br from-red-50 to-red-100 dark:from-gray-700 dark:to-gray-600 rounded-xl p-4 border-l-4 border-red-500">
-            <p className="text-red-700 dark:text-red-400 font-medium mb-2">Salidas de dinero</p>
-            <p className="text-2xl sm:text-3xl font-bold text-red-800 dark:text-red-300">
-              {formatCurrency(totalExpense)}
-            </p>
-            <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-              Incluye {formatCurrency(cardPaymentsTotal)} en pagos de resúmenes, desglosados según sus cargos conciliados.
-            </p>
-            {chartData.some(row => row.categoryId === 'undistributed') && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Sin distribuir: importes pendientes de conciliación o pagos cuya distribución aún no se puede determinar.</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50 p-4 dark:bg-indigo-950/50">
+              <PersonalExpenseMetric summary={personalExpense} />
+            </div>
+            <div className="bg-gradient-to-br from-red-50 to-red-100 dark:from-gray-700 dark:to-gray-600 rounded-xl p-4 border-l-4 border-red-500">
+              <p className="text-red-700 dark:text-red-400 font-medium">Salidas de dinero</p>
+              <p className="mt-1 text-2xl font-bold text-red-800 dark:text-red-300">
+                {formatCurrency(totalExpense)}
+              </p>
+              <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                Incluye {formatCurrency(cardPaymentsTotal)} en pagos de resúmenes, desglosados según sus cargos conciliados.
+              </p>
+              {chartData.some(row => row.categoryId === 'undistributed') && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Sin distribuir: importes pendientes de conciliación o pagos cuya distribución aún no se puede determinar.</p>}
+            </div>
           </div>
 
           {/* Leyenda */}
